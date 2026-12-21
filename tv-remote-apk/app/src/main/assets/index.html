@@ -129,7 +129,15 @@ svg.fill { fill: currentColor; stroke: none; }
 .mode { flex: none; width: min(100%, 280px); align-self: center; }
 
 /* The stage takes whatever height is left and the pad scales to fit it. */
-#stage { flex: 1 1 0; min-height: 184px; container-type: size; display: flex; align-items: center; justify-content: center; }
+#stage { flex: 1 1 0; min-height: 184px; container-type: size; display: flex; align-items: center; justify-content: center; position: relative; }
+/* Skip buttons sit in the bottom corners, level with the pad (320px d-pad, 420px swipe pad at most). */
+.skip-btn { position: absolute; bottom: max(0px, calc(50% - 160px)); width: 48px; height: 48px; border-radius: 50%;
+  border: 1px solid var(--line); font-size: 13px; font-weight: 700; }
+.skip-back { left: 0; }
+.skip-fwd { right: 0; }
+[data-nav="swipe"] .skip-btn { bottom: max(10px, calc(50% - 200px)); }
+[data-nav="swipe"] .skip-back { left: 10px; }
+[data-nav="swipe"] .skip-fwd { right: 10px; }
 .dpad {
   width: min(100cqw, 100cqh, 320px); aspect-ratio: 1; border-radius: 50%;
   display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); gap: 4px; padding: 10px;
@@ -327,6 +335,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
         <b>Swipe to move</b>
         <span>Hold after a swipe to keep scrolling<br>Tap for OK</span>
       </div>
+      <button class="skip-btn skip-back" data-key="21" data-times="3" aria-label="Back 30 seconds">−30s</button>
+      <button class="skip-btn skip-fwd" data-key="22" data-times="3" aria-label="Forward 30 seconds">+30s</button>
     </div>
 
     <div id="controls">
@@ -635,6 +645,16 @@ async function act(path, opts, okMsg) {
 }
 const sendKey = code => act(`/api/key/${code}`);
 
+// A skip button (data-times) presses its arrow several times; most players move 10 s per press.
+let skipping = false;
+async function tapKey({ key, times = 1 }) {
+  if (times <= 1) return sendKey(key);
+  if (skipping) return;
+  skipping = true;
+  for (let i = 0; i < times && await sendKey(key); i++) await new Promise(r => setTimeout(r, 150));
+  skipping = false;
+}
+
 // ═══ Preferences, theme, layout ════════════════════════════════════════════════
 const prefs = C.migratePrefs(store.get('tvr.prefs'));
 const lightQuery = matchMedia('(prefers-color-scheme: light)');
@@ -710,7 +730,7 @@ document.addEventListener('pointerup', e => {
     // pointerup is retargeted for touch, so ask what is actually under the finger.
     const under = document.elementFromPoint(e.clientX, e.clientY);
     p.cancelled = !under || !p.btn.contains(under);
-    if (!p.fired && !p.cancelled) { buzz(); sendKey(p.btn.dataset.key); }
+    if (!p.fired && !p.cancelled) { buzz(); tapKey(p.btn.dataset); }
   }
   // A clicked button keeps focus and would swallow the next Space/Enter shortcut.
   if (e.pointerType === 'mouse' && !document.querySelector('dialog[open]')) document.activeElement?.closest('[data-key]')?.blur();
@@ -1066,7 +1086,7 @@ document.addEventListener('click', e => {
   if (swallowClick) { swallowClick = false; return; }   // the release that ends a long-press
   const b = e.target.closest('button');
   if (!b) return;
-  if (b.dataset.key) { if (e.detail === 0) sendKey(b.dataset.key); return; }   // keyboard activation
+  if (b.dataset.key) { if (e.detail === 0) tapKey(b.dataset); return; }   // keyboard activation
   if (b.dataset.app) return launch(b.dataset.app);
   if (b.dataset.edit) return openEditor(b.dataset.edit);
   if (b.dataset.move) return b.getAttribute('aria-disabled') === 'true' ? undefined : moveApp(b.dataset.move, +b.dataset.delta);
