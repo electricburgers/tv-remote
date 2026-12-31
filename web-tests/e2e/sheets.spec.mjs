@@ -72,6 +72,27 @@ test('names saved in the browser move to the server', async ({ page, tv }) => {
   await expect.poll(() => tv.names).toEqual({ 2: 'Xbox' });
 });
 
+test('a sheet sits on top of the on-screen keyboard', async ({ page, tv }) => {
+  // Playwright has no on-screen keyboard: stand in a visual viewport that shrinks like one.
+  await page.addInitScript(() => {
+    const vv = Object.assign(new EventTarget(), { offsetTop: 0, scale: 1, covered: 0 });
+    Object.defineProperty(vv, 'height', { get: () => innerHeight - vv.covered });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv });
+  });
+  await tv.open();
+  await open(page, 'Remote settings');
+  const field = page.getByRole('textbox', { name: 'HDMI 4' });
+  await field.focus();
+  const keyboard = px => page.evaluate(px => { visualViewport.covered = px; visualViewport.dispatchEvent(new Event('resize')); }, px);
+  const bottom = async loc => { const b = await loc.boundingBox(); return b.y + b.height; };
+  const full = page.viewportSize().height;
+  await keyboard(300);
+  await expect.poll(async () => Math.abs(await bottom(page.locator('#sheet-set')) - (full - 300))).toBeLessThanOrEqual(2);
+  await expect.poll(async () => await bottom(field)).toBeLessThanOrEqual(full - 300);
+  await keyboard(0);
+  await expect.poll(async () => Math.abs(await bottom(page.locator('#sheet-set')) - full)).toBeLessThanOrEqual(2);
+});
+
 test('channel numpad, by tap and by keyboard', async ({ page, tv }) => {
   await tv.open();
   await open(page, 'More controls');

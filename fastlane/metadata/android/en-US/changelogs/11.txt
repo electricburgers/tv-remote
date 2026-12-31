@@ -1,0 +1,1 @@
+Switch straight to HDMI 1-4, name your inputs (shared by every device), put input buttons in the dock and customize the navigation dock. Text fields now stay above the on-screen keyboard.

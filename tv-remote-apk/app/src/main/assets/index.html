@@ -218,6 +218,9 @@ dialog {
   border: 0; border-radius: 24px 24px 0 0; background: var(--sheet); color: var(--text);
   box-shadow: 0 -8px 40px var(--shadow); overscroll-behavior: contain;
 }
+/* On-screen keyboard open: sit directly on top of it and fit the space left (see fitKeyboard). */
+[data-kb] dialog { margin-bottom: var(--kb); max-height: var(--vvh); border-radius: 24px 24px 0 0; }
+[data-kb] .sheet { padding-bottom: 12px; }
 dialog[open] { animation: rise .18s ease-out; }
 @keyframes rise { from { transform: translateY(24px); opacity: .4; } }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
@@ -238,6 +241,8 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .link { background: transparent; color: var(--accent-text); font-weight: 600; font-size: 14px; padding: 0 8px; border-radius: 10px; }
 .btn.hdmi { height: auto; min-height: 56px; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .btn.hdmi small { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); }
+.whats-new summary { min-height: 44px; display: flex; align-items: center; font-size: 14px; font-weight: 600; color: var(--accent-text); cursor: pointer; }
+.whats-new ul { padding-left: 18px; }
 .err-text { color: var(--danger); font-size: 13px; min-height: 1em; }
 .numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .nkey { height: 60px; border-radius: 16px; font-size: 24px; font-weight: 600; }
@@ -495,6 +500,15 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
     <p class="hint" id="haptics-note" hidden>Haptic feedback isn’t available: this browser has no vibration support (iPhone and iPad never do).</p>
     <button class="btn danger" data-act="reset-apps">Reset app buttons</button>
     <p class="hint">Keyboard: arrows, Enter = OK, Esc = Back, H = Home, Space = Play/Pause, M = Mute, PgUp/PgDn = Volume, T = Type, N = Channel numbers</p>
+    <details class="whats-new">
+      <summary>What’s new in 1.10</summary>
+      <ul class="hint">
+        <li>Switch straight to HDMI 1–4 from More or the bottom dock.</li>
+        <li>Name your inputs here in Settings. Every device sees the same names.</li>
+        <li>Customize the navigation dock, including input buttons.</li>
+        <li>Text fields now stay above the on-screen keyboard.</li>
+      </ul>
+    </details>
     <p class="hint" id="about"></p>
   </div>
 </dialog>
@@ -640,7 +654,7 @@ globalThis.TVCore = (() => {
 const C = globalThis.TVCore;
 
 // ═══ About ═════════════════════════════════════════════════════════════════════
-const APP_INFO = { version: '1.9', built: '2026-11-26 13:01 EST' };
+const APP_INFO = { version: '1.10', built: '2026-12-31 06:41 EST' };
 
 // ═══ Helpers ═══════════════════════════════════════════════════════════════════
 const $ = id => document.getElementById(id);
@@ -1298,6 +1312,23 @@ document.addEventListener('keydown', e => {
               background_color: '#0b0c10', theme_color: '#0b0c10', icons: [{ src: art, sizes: 'any', type: 'image/svg+xml' }] };
   document.head.append(el('link', { rel: 'manifest', href: URL.createObjectURL(new Blob([JSON.stringify(m)], { type: 'application/manifest+json' })) }));
 })();
+
+// ═══ On-screen keyboard ════════════════════════════════════════════════════════
+// Phone keyboards cover the page without resizing it, so a bottom sheet would be left
+// partly behind the keyboard with a dead strip above it. Track the visible area instead.
+function fitKeyboard() {
+  const vv = window.visualViewport;
+  const covered = Math.round(window.innerHeight - vv.height - vv.offsetTop);
+  const open = covered > 80 && vv.scale <= 1.01;     // not a toolbar showing, not pinch zoom
+  root.toggleAttribute('data-kb', open);
+  if (!open) return;
+  root.style.setProperty('--kb', `${covered}px`);
+  root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+  const field = document.activeElement;
+  if (field?.matches('dialog input')) field.scrollIntoView({ block: 'nearest' });
+}
+window.visualViewport?.addEventListener('resize', fitKeyboard);
+window.visualViewport?.addEventListener('scroll', fitKeyboard);
 
 // ═══ Boot ══════════════════════════════════════════════════════════════════════
 $('about').textContent = `TV Remote v${APP_INFO.version} · built ${APP_INFO.built}`;
