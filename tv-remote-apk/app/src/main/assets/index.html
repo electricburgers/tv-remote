@@ -238,7 +238,6 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .link { background: transparent; color: var(--accent-text); font-weight: 600; font-size: 14px; padding: 0 8px; border-radius: 10px; }
 .btn.hdmi { height: auto; min-height: 56px; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .btn.hdmi small { display: block; font-size: 12px; font-weight: 400; color: var(--text-dim); }
-.hdmi-row[hidden], #hdmi-names[hidden] { display: none; }
 .err-text { color: var(--danger); font-size: 13px; min-height: 1em; }
 .numpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .nkey { height: 60px; border-radius: 16px; font-size: 24px; font-weight: 600; }
@@ -390,21 +389,14 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 <dialog id="sheet-hdmi" aria-labelledby="h-hdmi">
   <div class="sheet">
     <div class="sheet-head"><h2 id="h-hdmi">HDMI inputs</h2>
-      <button class="link" id="btn-rename-hdmi" data-act="rename-hdmi" style="margin-left:auto">Rename</button>
       <button class="close" data-act="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-    <div class="row hdmi-row">
+    <div class="row">
       <button class="btn hdmi" data-act="hdmi" data-port="1">HDMI 1</button>
       <button class="btn hdmi" data-act="hdmi" data-port="2">HDMI 2</button>
     </div>
-    <div class="row hdmi-row">
+    <div class="row">
       <button class="btn hdmi" data-act="hdmi" data-port="3">HDMI 3</button>
       <button class="btn hdmi" data-act="hdmi" data-port="4">HDMI 4</button>
-    </div>
-    <div class="group" id="hdmi-names" hidden>
-      <label class="field">HDMI 1<input class="input" data-hdmi-name="1" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 1"></label>
-      <label class="field">HDMI 2<input class="input" data-hdmi-name="2" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 2"></label>
-      <label class="field">HDMI 3<input class="input" data-hdmi-name="3" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 3"></label>
-      <label class="field">HDMI 4<input class="input" data-hdmi-name="4" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 4"></label>
     </div>
   </div>
 </dialog>
@@ -483,6 +475,13 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
     <button class="btn" id="btn-nav-edit" data-act="customise-nav">Customize navigation buttons</button>
     <label class="sw">Dock labels <input type="checkbox" data-pref="dockLabels"></label>
     <button class="btn" data-act="customise">Customize dock buttons</button>
+
+    <fieldset class="group" id="hdmi-names"><legend>HDMI input names</legend>
+      <label class="field">HDMI 1<input class="input" data-hdmi-name="1" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 1"></label>
+      <label class="field">HDMI 2<input class="input" data-hdmi-name="2" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 2"></label>
+      <label class="field">HDMI 3<input class="input" data-hdmi-name="3" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 3"></label>
+      <label class="field">HDMI 4<input class="input" data-hdmi-name="4" maxlength="16" autocomplete="off" autocapitalize="words" placeholder="HDMI 4"></label>
+    </fieldset>
 
     <fieldset class="group"><legend>Swipe speed</legend>
       <div class="seg">
@@ -1192,7 +1191,6 @@ async function loadConfig() {
 // ═══ HDMI nicknames ════════════════════════════════════════════════════════════
 // Stored by the server, so every phone and computer shows the same names.
 let hdmiNames = {};
-let renaming = false;
 const unsaved = new Map();          // port → debounce timer
 const hdmiName = port => hdmiNames[port] || `HDMI ${port}`;
 function renderHdmi() {
@@ -1230,14 +1228,6 @@ function saveHdmiName(port) {
   return act('/api/hdmi-names', { json: { port: +port, name: hdmiNames[port] || '' } });
 }
 const flushHdmiNames = () => [...unsaved.keys()].forEach(saveHdmiName);
-function setRenaming(on) {
-  renaming = on;
-  if (!on) flushHdmiNames();
-  renderHdmi();
-  document.querySelectorAll('.hdmi-row').forEach(r => { r.hidden = on; });
-  $('hdmi-names').hidden = !on;
-  $('btn-rename-hdmi').textContent = on ? 'Done' : 'Rename';
-}
 document.addEventListener('input', e => {
   const port = e.target.dataset?.hdmiName;
   if (!port) return;
@@ -1246,7 +1236,7 @@ document.addEventListener('input', e => {
   unsaved.set(port, setTimeout(() => saveHdmiName(port), 600));
   renderDock(); renderApps();
 });
-$('sheet-hdmi').addEventListener('close', flushHdmiNames);
+$('sheet-set').addEventListener('close', flushHdmiNames);
 
 // ═══ Event wiring (delegated) ══════════════════════════════════════════════════
 const ACTIONS = {
@@ -1255,8 +1245,7 @@ const ACTIONS = {
   assistant: () => act('/api/assistant'),
   hdmi: b => act(`/api/hdmi/${b.dataset.port}`),
   type: () => { typed = ''; openSheet('sheet-text'); $('text-input').focus(); },   // focus in the tap, so mobile keyboards open
-  'rename-hdmi': () => setRenaming(!renaming),
-  open: b => { if (b.dataset.sheet === 'sheet-apps') renderApps(); if (b.dataset.sheet === 'sheet-hdmi') { setRenaming(false); loadHdmiNames(); } openSheet(b.dataset.sheet); },
+  open: b => { if (b.dataset.sheet === 'sheet-apps') renderApps(); if (b.dataset.sheet === 'sheet-hdmi' || b.dataset.sheet === 'sheet-set') loadHdmiNames(); openSheet(b.dataset.sheet); },
   close: closeSheet,
   customise: () => { openSheet('sheet-apps'); setEditing(true); },
   'edit-apps': () => setEditing(!editing),
