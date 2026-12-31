@@ -20,7 +20,7 @@ const eq = (a, b) => assert.deepEqual(plain(a), b);
 const C = () => loadCore();
 
 test('prefs: defaults', () => {
-  eq(C().migratePrefs(null), { theme: 'auto', left: false, nav: 'dpad', swipeSpeed: 'medium', haptics: true, dock: 'apps', dockSize: 5, dockLabels: true });
+  eq(C().migratePrefs(null), { theme: 'auto', left: false, nav: 'dpad', swipeSpeed: 'medium', haptics: true, dock: 'apps', dockSize: 5, dockLabels: true, style: 'classic', glass: 70 });
 });
 test('prefs: v1.8 swipe flag becomes nav mode, other choices survive', () => {
   const p = C().migratePrefs({ theme: 'light', left: true, swipe: true, haptics: false });
@@ -39,6 +39,11 @@ test('prefs: invalid values fall back to defaults', () => {
 });
 test('prefs: junk storage is tolerated', () => {
   for (const junk of ['str', 5, [], true]) assert.equal(C().migratePrefs(junk).dock, 'apps');
+});
+
+test('prefs: glass opacity stays within the slider range', () => {
+  assert.equal(C().migratePrefs({ glass: 45 }).glass, 45);
+  for (const glass of [0, 100, NaN, '50']) assert.equal(C().migratePrefs({ glass }).glass, 70);
 });
 
 test('theme: auto follows the system, explicit wins', () => {

@@ -38,9 +38,9 @@ test('browser chrome colour matches the theme', async ({ page, tv }) => {
 });
 
 // WCAG AA contrast for the text tokens against the surfaces they sit on.
-for (const t of ['light', 'dark']) {
-  test(`${t} theme text meets 4.5:1`, async ({ page, tv }) => {
-    await tv.open({ storage: { 'tvr.prefs': { theme: t } } });
+for (const style of ['classic', 'ios27', 'android']) for (const t of ['light', 'dark']) {
+  test(`${style} ${t} theme text meets 4.5:1`, async ({ page, tv }) => {
+    await tv.open({ storage: { 'tvr.prefs': { theme: t, style } } });
     const ratios = await page.evaluate(() => {
       const css = getComputedStyle(document.documentElement);
       const lum = name => {
@@ -58,5 +58,32 @@ for (const t of ['light', 'dark']) {
       return out;
     });
     expect(Object.entries(ratios).filter(([, r]) => r < 4.5)).toEqual([]);
+  });
+}
+
+test('iOS 27 style: glass starts at 70%, adjusts, and persists', async ({ page, tv }) => {
+  await tv.open();
+  const look = () => page.evaluate(() => [document.documentElement.dataset.style,
+    document.documentElement.style.getPropertyValue('--glass-alpha')]);
+  await page.getByRole('button', { name: 'Remote settings' }).click();
+  await expect(page.getByRole('slider', { name: 'Glass opacity' })).toBeHidden();
+  await page.getByRole('radio', { name: 'iOS 27' }).check();
+  expect(await look()).toEqual(['ios27', '70%']);
+  await page.getByRole('slider', { name: 'Glass opacity' }).fill('45');
+  await page.reload();
+  expect(await look()).toEqual(['ios27', '45%']);
+});
+
+for (const [w, h] of [[375, 667], [390, 844], [844, 390]]) {
+  for (const style of ['ios27', 'android']) test(`${style} style fits one screen at ${w}x${h}`, async ({ page, tv }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await tv.open({ storage: { 'tvr.prefs': { style } } });
+    const over = await page.evaluate(() => {
+      const main = document.getElementById('main');
+      return [document.documentElement.scrollWidth - innerWidth, main.scrollHeight - main.clientHeight];
+    });
+    expect(over[0]).toBeLessThanOrEqual(0);
+    if (h >= 660) expect(over[1]).toBeLessThanOrEqual(1);
+    await expect(page.locator('#dock')).toBeInViewport({ ratio: 1 });
   });
 }
