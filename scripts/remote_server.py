@@ -4,7 +4,7 @@
 Serves an HTML remote control at http://localhost:5052
 and handles ADB commands via REST API.
 """
-import sys, os, threading, webbrowser, time, logging
+import sys, os, threading, webbrowser, time, logging, json
 from flask import Flask, jsonify, request, send_from_directory
 
 logging.getLogger('werkzeug').setLevel(logging.ERROR)
@@ -110,6 +110,47 @@ def index():
 @app.route('/api/key/<int:code>', methods=['POST'])
 def key(code):
     return run_action(lambda tv: tv.key(code))
+
+
+@app.route('/api/hdmi/<int:port>', methods=['POST'])
+def hdmi(port):
+    if not 1 <= port <= 4:
+        return jsonify({'ok': False, 'error': 'Invalid HDMI port'}), 400
+    return run_action(lambda tv: tv.switch_hdmi(port))
+
+
+# Input nicknames, shared by every page this server serves.
+NAMES_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'hdmi_names.json')
+_names_lock = threading.Lock()
+
+
+def load_names() -> dict:
+    try:
+        with open(NAMES_PATH, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+@app.route('/api/hdmi-names')
+def hdmi_names():
+    return jsonify({'ok': True, 'names': load_names()})
+
+
+@app.route('/api/hdmi-names', methods=['POST'])
+def set_hdmi_name():
+    data = request.get_json(silent=True) or {}
+    port, name = data.get('port'), data.get('name')
+    if port not in (1, 2, 3, 4) or not isinstance(name, str):
+        return jsonify({'ok': False, 'error': 'Invalid HDMI name'}), 400
+    with _names_lock:
+        names = load_names()
+        names.pop(str(port), None)
+        if name.strip():
+            names[str(port)] = name.strip()[:16]
+        with open(NAMES_PATH, 'w', encoding='utf-8') as f:
+            json.dump(names, f)
+    return jsonify({'ok': True})
 
 
 @app.route('/api/launch/<name>', methods=['POST'])

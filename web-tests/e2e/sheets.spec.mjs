@@ -38,6 +38,38 @@ test('more controls: channel, input, TV settings', async ({ page, tv }) => {
   await expect.poll(() => tv.keys()).toEqual([166, 167, 178, 176]);
 });
 
+test('HDMI submenu switches inputs', async ({ page, tv }) => {
+  await tv.open();
+  await open(page, 'More controls');
+  await open(page, 'HDMI inputs');
+  for (const n of [1, 2, 3, 4]) await open(page, `HDMI ${n}`);
+  await expect.poll(() => tv.posts().filter(p => p.startsWith('/api/hdmi/'))).toEqual([1, 2, 3, 4].map(n => `/api/hdmi/${n}`));
+});
+
+test('HDMI nicknames are saved on the server and survive a reload', async ({ page, tv }) => {
+  await tv.open();
+  await open(page, 'Inputs');
+  await open(page, 'Rename');
+  await page.getByRole('textbox', { name: 'HDMI 3' }).fill('Apple TV');
+  await open(page, 'Done');
+  await expect.poll(() => tv.names).toEqual({ 3: 'Apple TV' });
+  await page.evaluate(() => localStorage.clear());        // as another device would see it
+  await page.reload();
+  await open(page, 'Inputs');
+  await page.getByRole('button', { name: /^Apple TV/ }).click();
+  await expect.poll(() => tv.posts()).toContain('/api/hdmi/3');
+  await open(page, 'Rename');
+  await page.getByRole('textbox', { name: 'HDMI 3' }).fill('');
+  await open(page, 'Done');
+  await expect.poll(() => tv.names).toEqual({});
+  await expect(page.getByRole('button', { name: 'HDMI 3', exact: true })).toBeVisible();
+});
+
+test('names saved in the browser move to the server', async ({ page, tv }) => {
+  await tv.open({ storage: { 'tvr.hdmi': { 2: 'Xbox' } } });
+  await expect.poll(() => tv.names).toEqual({ 2: 'Xbox' });
+});
+
 test('channel numpad, by tap and by keyboard', async ({ page, tv }) => {
   await tv.open();
   await open(page, 'More controls');

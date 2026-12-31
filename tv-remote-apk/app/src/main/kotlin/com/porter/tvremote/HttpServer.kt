@@ -68,6 +68,12 @@ class HttpServer(
     data class AdbStatusResult(val connected: Boolean)
 
     @Serializable
+    data class HdmiNamesResult(val ok: Boolean, val names: Map<String, String>)
+
+    @Serializable
+    data class HdmiNameBody(val port: Int = 0, val name: String = "")
+
+    @Serializable
     data class TextBody(val text: String = "")
 
     // RemoteService starts the server on a worker thread and stops it from another one, so a
@@ -142,6 +148,32 @@ class HttpServer(
             val code = call.parameters["code"]?.toIntOrNull()
                 ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResult(ok = false, error = "Invalid keycode"))
             adbCall(call) { adb.keyEvent(code) }
+        }
+
+        post("/api/hdmi/{port}") {
+            val port = call.parameters["port"]?.toIntOrNull()?.takeIf { it in 1..4 }
+                ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResult(ok = false, error = "Invalid HDMI port"))
+            adbCall(call) { adb.switchHdmi(port) }
+        }
+
+        // ── Input nicknames, shared by every phone and computer ──
+
+        get("/api/hdmi-names") {
+            val saved = Preferences.of(androidContext)
+            val names = (1..4).mapNotNull { port ->
+                saved.getString("hdmi_name_$port", null)?.let { "$port" to it }
+            }.toMap()
+            call.respond(HdmiNamesResult(ok = true, names = names))
+        }
+
+        post("/api/hdmi-names") {
+            val body = runCatching { call.receive<HdmiNameBody>() }.getOrNull()?.takeIf { it.port in 1..4 }
+                ?: return@post call.respond(HttpStatusCode.BadRequest, ApiResult(ok = false, error = "Invalid HDMI name"))
+            val name = body.name.trim().take(16)
+            Preferences.of(androidContext).edit().apply {
+                if (name.isEmpty()) remove("hdmi_name_${body.port}") else putString("hdmi_name_${body.port}", name)
+            }.apply()
+            call.respond(ApiResult(ok = true))
         }
 
         // ── App launch ────────────────────────────────────────────────────────

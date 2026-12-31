@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **HDMI inputs:** switch straight to HDMI 1–4 from **More** or the bottom dock. Inputs are opened directly on TVs that ignore the HDMI key codes.
+- Input nicknames are saved by the server, so every device shows the same names.
+- **Dock:** an **Inputs** button is added to the dock, and HDMI 1–4 can be added as their own buttons.
+
 ## 1.9 (versionCode 10)
 
 ### Web remote (mobile redesign)

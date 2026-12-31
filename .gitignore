@@ -1,5 +1,6 @@
 # User configuration — contains your TV's IP, MAC, and model (written by ./install)
 config.json
+hdmi_names.json
 
 # Claude Code development notes (project-internal)
 CLAUDE.md

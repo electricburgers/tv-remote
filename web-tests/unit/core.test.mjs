@@ -20,7 +20,7 @@ const eq = (a, b) => assert.deepEqual(plain(a), b);
 const C = () => loadCore();
 
 test('prefs: defaults', () => {
-  eq(C().migratePrefs(null), { theme: 'auto', left: false, nav: 'dpad', swipeSpeed: 'medium', haptics: true, dock: 'apps', dockSize: 4, dockLabels: true });
+  eq(C().migratePrefs(null), { theme: 'auto', left: false, nav: 'dpad', swipeSpeed: 'medium', haptics: true, dock: 'apps', dockSize: 5, dockLabels: true });
 });
 test('prefs: v1.8 swipe flag becomes nav mode, other choices survive', () => {
   const p = C().migratePrefs({ theme: 'light', left: true, swipe: true, haptics: false });
@@ -129,7 +129,7 @@ test('apps: validation messages', () => {
 });
 test('apps: nothing stored gives defaults with unique ids', () => {
   const apps = C().loadApps(null);
-  eq(apps.map(a => a.target), ['youtube', 'netflix', 'prime', 'disney', 'spotify', 'kodi']);
+  eq(apps.map(a => a.target), ['youtube', 'netflix', 'prime', 'disney', '@inputs', 'spotify', 'kodi']);
   assert.equal(new Set(apps.map(a => a.id)).size, apps.length);
 });
 test('apps: an emptied list stays empty', () => eq(C().loadApps([]), []));

@@ -11,6 +11,7 @@ export const test = base.extend({
       calls: [], online: true,
       posts() { return this.calls.filter(c => c.method === 'POST').map(c => c.path); },
       keys() { return this.posts().filter(p => p.startsWith('/api/key/')).map(p => +p.split('/').pop()); },
+      names: {},
       reset() { this.calls.length = 0; },
       async open({ storage } = {}) {
         if (storage) await page.addInitScript(s => {
@@ -29,6 +30,14 @@ export const test = base.extend({
       if (path === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: readFileSync(PAGE, 'utf8') });
       tv.calls.push({ method: req.method(), path, body: req.postData() });
       if (!tv.online) return route.abort();
+      if (path === '/api/hdmi-names') {
+        if (req.method() === 'POST') {
+          const { port, name } = req.postDataJSON();
+          if (name) tv.names[port] = name; else delete tv.names[port];
+          return route.fulfill({ json: { ok: true } });
+        }
+        return route.fulfill({ json: { ok: true, names: tv.names } });
+      }
       const json = path === '/api/state' ? { ok: true, screen: 'ON', app: 'com.netflix.ninja' }
         : path === '/api/config' ? { name: 'Living Room', host: '192.168.1.20' }
         : path === '/api/adb' ? { connected: true }

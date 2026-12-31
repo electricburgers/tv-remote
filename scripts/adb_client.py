@@ -7,9 +7,11 @@ read its model *before* it writes config.json.  Entry points that do need a
 configured TV call require_config() themselves.
 """
 import json
+import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 _CONFIG_PATH = Path(__file__).resolve().parent.parent / 'config.json'
 
@@ -57,6 +59,16 @@ def load_signer():
     return PythonRSASigner(pub, priv)
 
 
+def hdmi_input_id(dump: str, port: int):
+    """Return the TV input ID wired to HDMI `port`, or None if the dump has none."""
+    hardware = re.search(rf'TvInputHardwareInfo {{id=(\d+),[^}}]*\bhdmi_port={port}\b', dump)
+    id_map = re.search(r'mHardwareInputIdMap:.*\n((?:\s+\d+: .*\n)*)', dump)
+    if not (hardware and id_map):
+        return None
+    entry = re.search(rf'^\s+{hardware[1]}: ([\w./]+)\s*$', id_map[1], re.M)
+    return entry[1] if entry else None
+
+
 class TVClient:
     """ADB connection to an Android TV with auto-reconnect.
 
@@ -98,6 +110,23 @@ class TVClient:
     def key(self, code) -> None:
         """Send a keyevent. Accepts int code or KEYCODE_NAME string."""
         self.shell(f'input keyevent {code}')
+
+    def switch_hdmi(self, port: int) -> None:
+        """Open HDMI input `port` (1-4).
+
+        Some TVs ignore the HDMI keycodes (243-246), so look up the port's input
+        in `dumpsys tv_input` and open it directly; the keycode is the fallback.
+        """
+        input_id = hdmi_input_id(self.shell('dumpsys tv_input'), port)
+        if input_id is None:
+            self.key(242 + port)
+            return
+        result = self.shell(
+            "am start -a android.intent.action.VIEW -d "
+            f"'content://android.media.tv/passthrough/{quote(input_id, safe='')}'"
+        )
+        if 'Error' in result:
+            raise RuntimeError(result.strip())
 
     def launch_app(self, activity: str) -> None:
         """Launch an app by package/activity string like 'com.netflix.ninja/.MainActivity'."""

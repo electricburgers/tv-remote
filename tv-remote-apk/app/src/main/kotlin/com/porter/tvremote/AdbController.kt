@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.URLEncoder
 
 /**
  * Manages the loopback ADB connection to the TV's own ADB daemon at 127.0.0.1:5555.
@@ -172,6 +173,21 @@ class AdbController(private val context: Context) {
 
     fun keyEvent(code: Int) = shell("input keyevent $code")
 
+    /**
+     * Open HDMI input [port] (1-4). Some TVs ignore the HDMI keycodes (243-246), so look up
+     * the port's input in `dumpsys tv_input` and open it directly; the keycode is the fallback.
+     */
+    fun switchHdmi(port: Int) {
+        val inputId = hdmiInputId(shell("dumpsys tv_input"), port)
+        if (inputId == null) {
+            keyEvent(242 + port)
+            return
+        }
+        val uri = "content://android.media.tv/passthrough/" + URLEncoder.encode(inputId, "UTF-8")
+        val result = shell("am start -a android.intent.action.VIEW -d '$uri'")
+        check("Error" !in result) { result }
+    }
+
     fun launchApp(activity: String) = shell("am start -n $activity")
 
     fun goHome() = shell("am start -a android.intent.action.MAIN -c android.intent.category.HOME")
@@ -279,4 +295,16 @@ internal class WakeAndLaunchKodiAction(
         val kodiIsForeground = runCatching { isKodiForeground() }.getOrDefault(false)
         if (!kodiIsForeground) launchKodi()
     }
+}
+
+/** The TV input ID wired to HDMI [port], or null if `dumpsys tv_input` lists none. */
+internal fun hdmiInputId(dump: String, port: Int): String? {
+    val hardware = Regex("""TvInputHardwareInfo \{id=(\d+),[^}]*\bhdmi_port=$port\b""")
+        .find(dump)?.groupValues?.get(1) ?: return null
+    return dump.substringAfter("mHardwareInputIdMap:", "")
+        .lineSequence().drop(1)
+        .map { it.trim() }
+        .takeWhile { it.firstOrNull()?.isDigit() == true }
+        .firstOrNull { it.startsWith("$hardware: ") }
+        ?.substringAfter(": ")
 }
