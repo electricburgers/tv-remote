@@ -195,7 +195,7 @@ svg.fill { fill: currentColor; stroke: none; }
 [data-dock-labels="0"] .dock-label { display: none; }
 [data-dock="off"] #dock { display: none; }
 [data-dock="off"] #main { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-[data-dock="nav"] #nav-row { display: none; }
+[data-nav-row="0"] #nav-row { display: none; }
 
 /* Landscape phones: pad on one side, controls on the other. */
 @media (orientation: landscape) and (max-height: 560px) {
@@ -480,6 +480,7 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
         <label><input type="radio" name="dockSize" value="5" data-pref="dockSize" aria-label="5"><span>5</span></label>
       </div>
     </fieldset>
+    <button class="btn" id="btn-nav-edit" data-act="customise-nav">Customize navigation buttons</button>
     <label class="sw">Dock labels <input type="checkbox" data-pref="dockLabels"></label>
     <button class="btn" data-act="customise">Customize dock buttons</button>
 
@@ -496,6 +497,14 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
     <button class="btn danger" data-act="reset-apps">Reset app buttons</button>
     <p class="hint">Keyboard: arrows, Enter = OK, Esc = Back, H = Home, Space = Play/Pause, M = Mute, PgUp/PgDn = Volume, T = Type, N = Channel numbers</p>
     <p class="hint" id="about"></p>
+  </div>
+</dialog>
+
+<dialog id="sheet-nav" aria-labelledby="h-nav">
+  <div class="sheet">
+    <div class="sheet-head"><h2 id="h-nav">Navigation buttons</h2><button class="close" data-act="close" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <p class="hint">Tap a name to add or remove it (up to 5). Use the arrows to reorder.</p>
+    <ul class="app-list" id="nav-list"></ul>
   </div>
 </dialog>
 
@@ -600,6 +609,13 @@ globalThis.TVCore = (() => {
     out.splice(at, 0, { id: newId(), ...BUILTINS[0] });
     return { list: out, dockSize: Math.max(dockSize, at + 1) };
   }
+  // ── Navigation dock: which buttons it shows, in order ──
+  const NAV_IDS = ['back', 'home', 'recents', 'inputs', 'hdmi1', 'hdmi2', 'hdmi3', 'hdmi4'];
+  const NAV_MAX = 5;
+  function loadNav(stored) {
+    if (!Array.isArray(stored)) return ['back', 'home', 'recents', 'inputs'];
+    return [...new Set(stored.filter(id => NAV_IDS.includes(id)))].slice(0, NAV_MAX);
+  }
   function moveItem(list, i, delta) {
     const out = list.slice(), j = i + delta;
     if (i >= 0 && i < out.length && j >= 0 && j < out.length) [out[i], out[j]] = [out[j], out[i]];
@@ -616,7 +632,7 @@ globalThis.TVCore = (() => {
   const asciiOnly = s => s.replace(/[^\x00-\x7F]/g, '');
   const pollDelay = failures => Math.min(5000 * 2 ** Math.min(failures, 6), 60000);
 
-  return { KEY, migratePrefs, resolveTheme, SWIPE_STEPS, createSwipe, PRESETS, BUILTINS, BUILTIN_RE, addInputs, COLORS, newId, validateApp, loadApps, moveItem, splitDock, typingDiff, asciiOnly, pollDelay };
+  return { KEY, migratePrefs, resolveTheme, SWIPE_STEPS, createSwipe, PRESETS, BUILTINS, BUILTIN_RE, addInputs, NAV_IDS, NAV_MAX, loadNav, COLORS, newId, validateApp, loadApps, moveItem, splitDock, typingDiff, asciiOnly, pollDelay };
 })();
 </script>
 
@@ -716,13 +732,14 @@ lightQuery.addEventListener('change', () => { if (prefs.theme === 'auto') applyT
 
 function applyPrefs() {
   Object.assign(root.dataset, {
-    hand: prefs.left ? 'left' : 'right', nav: prefs.nav, dock: prefs.dock, dockLabels: prefs.dockLabels ? '1' : '0',
+    hand: prefs.left ? 'left' : 'right', nav: prefs.nav, dock: prefs.dock, navRow: prefs.dock === 'nav' && NAV.every(n => navIds.includes(n[2])) ? '0' : '1', dockLabels: prefs.dockLabels ? '1' : '0',
   });
   applyTheme();
   document.querySelectorAll('[data-pref]').forEach(i => {
     i.checked = i.type === 'radio' ? i.value === String(prefs[i.dataset.pref]) : prefs[i.dataset.pref];
   });
   $('dock-size-group').hidden = prefs.dock !== 'apps';
+  $('btn-nav-edit').hidden = prefs.dock !== 'nav';
   $('haptics-row').hidden = !canVibrate;
   $('haptics-note').hidden = canVibrate;
 }
@@ -888,6 +905,7 @@ if (!store.get('tvr.inputs')) {
   store.set('tvr.apps', apps); store.set('tvr.prefs', prefs); store.set('tvr.inputs', true);
 }
 let editing = false;
+let navIds = C.loadNav(store.get('tvr.nav'));
 let editId = null;                 // id being edited, null for a new app
 let editColor = C.COLORS[0];
 
@@ -926,14 +944,57 @@ function navButton([name, short, glyph, key], className) {
 }
 $('nav-row').replaceChildren(...NAV.map(n => navButton(n, 'tile')));
 
+/** The navigation dock's buttons by id. Inputs and HDMI reuse the app-button actions. */
+function navEntry(id) {
+  const key = NAV.find(n => n[2] === id);
+  if (key) return { name: key[1], make: () => navButton(key, '') };
+  const target = `@${id}`;
+  const app = { id: target, target, color: '#475569', label: id === 'inputs' ? 'Inputs' : `HDMI ${id.slice(4)}` };
+  return { name: appName(app), make: () => appButton(app) };
+}
+function saveNav(next) {
+  navIds = next;
+  store.set('tvr.nav', navIds);
+  applyPrefs(); renderDock(); renderNavList();
+}
+function renderNavList() {
+  const rest = C.NAV_IDS.filter(id => !navIds.includes(id));
+  $('nav-list').replaceChildren(...[...navIds, ...rest].map(id => {
+    const { name } = navEntry(id), i = navIds.indexOf(id), on = i >= 0;
+    const toggle = el('button', { className: 'name' }, el('span', { textContent: name }));
+    toggle.dataset.navToggle = id;
+    toggle.setAttribute('aria-pressed', String(on));
+    const mover = (delta, word) => {
+      const b = el('button', { className: 'move' }, icon(word));
+      b.dataset.navMove = id; b.dataset.delta = delta;
+      b.setAttribute('aria-label', `Move ${name} ${word}`);
+      b.setAttribute('aria-disabled', String(!on || i + delta < 0 || i + delta >= navIds.length));
+      return b;
+    };
+    const li = el('li', {}, toggle, mover(-1, 'up'), mover(1, 'down'));
+    li.dataset.inDock = String(on);
+    return li;
+  }));
+}
+function toggleNav(id) {
+  if (navIds.includes(id)) saveNav(navIds.filter(x => x !== id));
+  else if (navIds.length >= C.NAV_MAX) return toast(`The dock holds ${C.NAV_MAX} buttons. Remove one first.`, true);
+  else saveNav([...navIds, id]);
+  $('nav-list').querySelector(`[data-nav-toggle="${id}"]`)?.focus();
+}
+function moveNav(id, delta) {
+  saveNav(C.moveItem(navIds, navIds.indexOf(id), delta));
+  $('nav-list').querySelector(`[data-nav-move="${id}"][data-delta="${delta}"]`)?.focus();
+}
+
 let dockSignature = '';
 function renderDock() {
   const shown = prefs.dock === 'apps' ? C.splitDock(apps, prefs.dockSize).pinned : [];
-  const signature = JSON.stringify([prefs.dock, shown, shown.map(appName)]);
+  const signature = JSON.stringify([prefs.dock, shown, shown.map(appName), prefs.dock === 'nav' && navIds.map(id => navEntry(id).name)]);
   if (signature === dockSignature) return;     // keep nodes (and focus) when nothing changed
   dockSignature = signature;
   if (prefs.dock === 'off') return $('dock').replaceChildren();
-  const items = prefs.dock === 'nav' ? NAV.map(n => navButton(n, '')) : shown.map(appButton);
+  const items = prefs.dock === 'nav' ? navIds.map(id => navEntry(id).make()) : shown.map(appButton);
   const all = el('button', {}, el('span', { className: 'ico' }, icon('grid')), el('span', { className: 'dock-label', textContent: 'Apps' }));
   all.dataset.act = 'open'; all.dataset.sheet = 'sheet-apps';
   all.setAttribute('aria-label', 'All apps');
@@ -1062,7 +1123,7 @@ const cancelAppPress = () => { clearTimeout(appPress?.timer); appPress = null; }
 document.addEventListener('pointerdown', e => {
   swallowClick = false;
   const b = e.target.closest('[data-app]');
-  if (!b) return;
+  if (!b || b.dataset.app.startsWith('@')) return;
   cancelAppPress();
   appPress = { x: e.clientX, y: e.clientY, timer: setTimeout(() => { swallowClick = true; buzz(); openEditor(b.dataset.app); }, LONG_PRESS_MS) };
 });
@@ -1073,7 +1134,8 @@ document.addEventListener('pointermove', e => {
 document.addEventListener('contextmenu', e => { if (e.target.closest('button, .trackpad')) e.preventDefault(); });
 
 function launch(id) {
-  const a = apps.find(x => x.id === id);
+  // Navigation-dock inputs are not in the app list: their id is their target.
+  const a = apps.find(x => x.id === id) || (id.startsWith('@') && { target: id, label: id === '@inputs' ? 'Inputs' : `HDMI ${id.slice(5)}` });
   if (!a) return;
   buzz();
   if (a.target === '@inputs') return ACTIONS.open({ dataset: { sheet: 'sheet-hdmi' } });
@@ -1198,6 +1260,7 @@ const ACTIONS = {
   close: closeSheet,
   customise: () => { openSheet('sheet-apps'); setEditing(true); },
   'edit-apps': () => setEditing(!editing),
+  'customise-nav': () => { renderNavList(); openSheet('sheet-nav'); },
   'add-app': () => openEditor(null),
   'app-save': saveEditor,
   'app-delete': b => confirmTap(b, () => { saveApps(apps.filter(a => a.id !== editId)); closeSheet(); }),
@@ -1210,6 +1273,8 @@ document.addEventListener('click', e => {
   if (!b) return;
   if (b.dataset.key) { if (e.detail === 0) tapKey(b.dataset); return; }   // keyboard activation
   if (b.dataset.app) return launch(b.dataset.app);
+  if (b.dataset.navToggle) return toggleNav(b.dataset.navToggle);
+  if (b.dataset.navMove) return b.getAttribute('aria-disabled') === 'true' ? undefined : moveNav(b.dataset.navMove, +b.dataset.delta);
   if (b.dataset.edit) return openEditor(b.dataset.edit);
   if (b.dataset.move) return b.getAttribute('aria-disabled') === 'true' ? undefined : moveApp(b.dataset.move, +b.dataset.delta);
   ACTIONS[b.dataset.act]?.(b);

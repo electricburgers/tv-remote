@@ -49,10 +49,33 @@ test('navigation dock moves Back/Home/Recents to the bottom', async ({ page, tv 
   await open(page, 'Remote settings');
   await page.getByRole('radio', { name: 'Navigation' }).check();
   await page.keyboard.press('Escape');
-  expect(await dockNames(page)).toEqual(['Back', 'Home', 'Recent apps', 'All apps']);
+  expect(await dockNames(page)).toEqual(['Back', 'Home', 'Recent apps', 'Inputs', 'All apps']);
   await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(1);
   await open(page, 'Home');
   await expect.poll(() => tv.keys()).toEqual([3]);
+});
+
+test('navigation dock is customizable, with HDMI inputs, and persists', async ({ page, tv }) => {
+  tv.names[3] = 'Apple TV';
+  await tv.open({ storage: { 'tvr.prefs': { dock: 'nav' } } });
+  await open(page, 'Remote settings');
+  await open(page, 'Customize navigation buttons');
+  await open(page, 'Recents');
+  await open(page, 'Apple TV');
+  await open(page, 'HDMI 1');
+  await open(page, 'Move Apple TV up');
+  await open(page, 'HDMI 2');                          // sixth button: refused
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  const want = ['Back', 'Home', 'Switch to Apple TV', 'Inputs', 'Switch to HDMI 1', 'All apps'];
+  expect(await dockNames(page)).toEqual(want);
+  await page.reload();
+  await expect.poll(() => dockNames(page)).toEqual(want);
+  await open(page, 'Switch to Apple TV');
+  await expect.poll(() => tv.posts()).toContain('/api/hdmi/3');
+  await expect(page.getByRole('button', { name: 'Recent apps' })).toBeVisible();   // removed from the dock, still on screen
+  await open(page, 'Inputs');
+  await expect(page.locator('#sheet-hdmi')).toBeVisible();
 });
 
 test('dock can be hidden and apps stay reachable', async ({ page, tv }) => {
